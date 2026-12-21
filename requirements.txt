@@ -1,1 +1,2 @@
-mavsdk
+# 3.x serisi: v4 yeni bir native binding, geçişi ayrıca yapacağız
+mavsdk>=3.17,<4
