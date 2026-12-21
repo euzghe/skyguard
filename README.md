@@ -19,6 +19,25 @@ Two lessons from the measurements:
 1. **The command matters more than the physics.** My first guess for the 50 m overshoot was braking distance, but telemetry showed the drone flying at only 5 m/s (≈ 7.5 m to stop). The real cause: in PX4, `goto_location` is a *reposition* inside HOLD mode, so sending HOLD again changed nothing and the drone kept flying to its old target. Braking by repositioning to the current position fixed it.
 2. **Predict instead of react.** The predictive monitor intervenes when `distance + stopping_distance(outward speed) ≥ radius`. The measured stop (6.6 m) was slightly shorter than the model (7.5 m), so the model errs on the safe side.
 
+## Results: smart low-battery return
+
+A fixed threshold ("return at 20 %") is either too early (drone near home) or too late (drone far away). SkyGuard recomputes the return cost continuously (`battery_demo.py`: the drone hovers 80 m away while the simulated battery drains):
+
+```
+time_home = distance / cruise_speed + altitude / descent_speed + overhead
+cost      = time_home × drain_rate
+return when  battery − cost ≤ reserve (10 %)
+```
+
+| Metric | Predicted | Measured |
+|---|---|---|
+| Return flight time | 51 s | 49 s |
+| Battery at touchdown | 10 % (reserve) | **11 %** |
+
+The drain rate is a least-squares slope over the last 20 s. Battery is reported in 1 % steps, so a short window made the estimate jump around (quantization noise); a longer window plus taking the **highest** of the last five estimates keeps the decision conservative.
+
+Two measurement pitfalls worth knowing: the PX4 simulated battery refills when the motors stop, so the touchdown value must be the last reading *before* landing; and the simulator drains at a constant rate, while a real battery drains faster under load (climbing, wind) and sags in voltage, so the drain-rate estimate would need a load model on real hardware.
+
 ## How it works
 
 **Defense in depth**, two independent layers:
@@ -39,7 +58,10 @@ Stopping distance: `v · t_reaction + v² / (2a)` with `t_reaction = 0.5 s`, `a 
 | `hello_flight.py` | First flight: take off to 10 m, hover, land |
 | `mission_flight.py` | Square mission with pre-flight geofence check (`--side 70` passes, `--side 71` is rejected) |
 | `breach_demo.py` | Geofence breach scenario (`--reactive` for comparison) |
-| `tests/` | Unit tests for geometry, geofence and braking (pytest) |
+| `battery.py` | Drain-rate estimate and return-cost model |
+| `battery_monitor.py` | In-flight battery monitor, triggers return-to-launch just in time |
+| `battery_demo.py` | Smart low-battery return scenario |
+| `tests/` | Unit tests for geometry, geofence, braking and battery model (pytest) |
 | `scripts/sim.sh` | Starts PX4 SITL + Gazebo with the x500 quadcopter |
 
 ## Running
@@ -58,6 +80,7 @@ pip install -r requirements.txt
 pytest
 python mission_flight.py --side 60
 python breach_demo.py
+python battery_demo.py
 ```
 
 ## Roadmap
@@ -66,7 +89,7 @@ python breach_demo.py
 - [x] Waypoint missions
 - [x] Pre-flight geofence check
 - [x] Predictive in-flight geofence monitor
-- [ ] Low-battery failsafe (return home with enough charge left)
+- [x] Smart low-battery return (distance-aware threshold)
 - [ ] Link-loss behaviour
 - [ ] Live telemetry dashboard (map, fence, altitude, battery)
 - [ ] Automated SITL flight tests in CI
