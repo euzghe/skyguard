@@ -13,3 +13,10 @@ def offset(lat_deg: float, lon_deg: float, north_m: float, east_m: float) -> tup
     dlat = north_m / EARTH_RADIUS_M
     dlon = east_m / (EARTH_RADIUS_M * math.cos(math.radians(lat_deg)))
     return lat_deg + math.degrees(dlat), lon_deg + math.degrees(dlon)
+
+
+def to_local(home_lat: float, home_lon: float, lat: float, lon: float) -> tuple[float, float]:
+    """offset() fonksiyonunun tersi: bir koordinatın evden (kuzey m, doğu m) uzaklığı."""
+    north = math.radians(lat - home_lat) * EARTH_RADIUS_M
+    east = math.radians(lon - home_lon) * EARTH_RADIUS_M * math.cos(math.radians(home_lat))
+    return north, east

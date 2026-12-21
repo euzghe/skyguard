@@ -1,15 +1,27 @@
-"""Kare rota görevi: kalkış noktasının etrafında 40 metrelik bir kare uç, sonra eve dön."""
+"""Kare rota görevi: kalkış noktasının etrafında kare uç, sonra eve dön.
+
+Rota yüklenmeden önce geofence'e göre kontrol edilir; sınırı aşan görev hiç başlamaz.
+Örnek: python mission_flight.py --side 40   (güvenli)
+       python mission_flight.py --side 150  (reddedilir)
+"""
+import argparse
 import asyncio
+import sys
 
 from mavsdk.mission import MissionItem, MissionPlan
 
 from geo import offset
+from geofence import CylinderGeofence
 from vehicle import connect
 
 ALTITUDE_M = 15.0
 SPEED_M_S = 5.0
-# Kalkış noktasına göre (kuzey, doğu) metre
-SQUARE = [(40, 0), (40, 40), (0, 40), (0, 0)]
+FENCE = CylinderGeofence(radius_m=100, max_altitude_m=60)
+
+
+def square_route(side_m: float) -> list[tuple[float, float]]:
+    """Kalkış noktasından başlayan kare rota, (kuzey, doğu) metre."""
+    return [(side_m, 0), (side_m, side_m), (0, side_m), (0, 0)]
 
 NAN = float("nan")  # MAVSDK'da "varsayılanı kullan" anlamına gelir
 
@@ -33,13 +45,24 @@ def waypoint(lat: float, lon: float) -> MissionItem:
     )
 
 
-async def main() -> None:
+async def main(side_m: float) -> None:
+    route = square_route(side_m)
+
+    # Uçuş öncesi güvenlik kontrolü: drone'a bağlanmadan önce, yerde yapılır
+    problems = FENCE.violations([(n, e, ALTITUDE_M) for n, e in route])
+    if problems:
+        print("⛔ Görev reddedildi, rota geofence dışına çıkıyor:")
+        for problem in problems:
+            print(f"  - {problem}")
+        sys.exit(1)
+    print(f"Rota geofence içinde ✅ (yarıçap {FENCE.radius_m:.0f} m, azami irtifa {FENCE.max_altitude_m:.0f} m)")
+
     drone = await connect()
 
     home = await anext(drone.telemetry.home())
     print(f"Ev konumu: {home.latitude_deg:.6f}, {home.longitude_deg:.6f}")
 
-    items = [waypoint(*offset(home.latitude_deg, home.longitude_deg, n, e)) for n, e in SQUARE]
+    items = [waypoint(*offset(home.latitude_deg, home.longitude_deg, n, e)) for n, e in route]
 
     await drone.mission.set_return_to_launch_after_mission(True)
     await drone.mission.upload_mission(MissionPlan(items))
@@ -62,4 +85,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--side", type=float, default=40, help="karenin kenar uzunluğu (m)")
+    args = parser.parse_args()
+    asyncio.run(main(args.side))
