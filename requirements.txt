@@ -1,3 +1,4 @@
 # MAVSDK'nın gRPC tabanlı Python API'si ("mavsdk" adı artık yeni native binding'e ait)
 mavsdk-grpc
+aiohttp
 pytest

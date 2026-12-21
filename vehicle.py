@@ -5,9 +5,13 @@ from mavsdk_grpc import System
 DEFAULT_ADDRESS = "udpin://0.0.0.0:14540"
 
 
-async def connect(address: str = DEFAULT_ADDRESS) -> System:
-    """Drone'a bağlanır ve konum tahmini oturana kadar bekler."""
-    drone = System()
+async def connect(address: str = DEFAULT_ADDRESS, grpc_port: int = 50051) -> System:
+    """Drone'a bağlanır ve konum tahmini oturana kadar bekler.
+
+    MAVSDK her bağlantı için arka planda bir mavsdk_server başlatır ve onunla gRPC üzerinden konuşur.
+    Aynı anda iki program çalışacaksa (örneğin panel + görev scripti) farklı gRPC portları gerekir.
+    """
+    drone = System(port=grpc_port)
     print("PX4'e bağlanılıyor...")
     await drone.connect(system_address=address)
     async for state in drone.core.connection_state():

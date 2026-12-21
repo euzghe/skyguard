@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SkyGuard — Live telemetry</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root { --bg: #0f172a; --panel: #111827; --card: #1f2937; --text: #e5e7eb; --muted: #9ca3af;
+            --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text);
+           display: grid; grid-template-columns: 1fr 340px; height: 100vh; }
+    #map { height: 100vh; }
+    aside { background: var(--panel); padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    header { display: flex; align-items: center; justify-content: space-between; }
+    h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+    .badge { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--card); }
+    .badge.live { background: #14532d; color: #bbf7d0; }
+    .badge.stale { background: #78350f; color: #fde68a; }
+    .badge.down { background: #7f1d1d; color: #fecaca; }
+    .card { background: var(--card); border-radius: 10px; padding: 12px 14px; }
+    .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+    .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .unit { font-size: 14px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .bar { height: 8px; background: #374151; border-radius: 999px; margin-top: 8px; overflow: hidden; }
+    .bar > div { height: 100%; width: 0; background: var(--ok); transition: width .2s, background .2s; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .chip { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: #374151; color: var(--muted); }
+    .chip.on { background: #0c4a6e; color: #bae6fd; }
+    #alert { min-height: 20px; font-size: 14px; font-weight: 600; }
+    #alert.warn { color: var(--warn); } #alert.bad { color: var(--bad); }
+    button { background: var(--card); color: var(--text); border: 1px solid #374151; border-radius: 8px;
+             padding: 8px 12px; font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+    .drone-icon svg { filter: drop-shadow(0 0 4px rgba(0,0,0,.6)); }
+    .hint { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="map" role="application" aria-label="Map with drone position and geofence"></div>
+  <aside>
+    <header>
+      <h1>SkyGuard</h1>
+      <span id="link" class="badge down">Disconnected</span>
+    </header>
+
+    <div id="alert" role="status" aria-live="polite"></div>
+
+    <div class="card">
+      <div class="label">Flight mode</div>
+      <div class="value" id="mode">—</div>
+      <div class="chips"><span class="chip" id="armed">Armed</span><span class="chip" id="inair">In air</span></div>
+    </div>
+
+    <div class="row">
+      <div class="card"><div class="label">Altitude</div><div class="value"><span id="alt">—</span><span class="unit">m</span></div>
+        <div class="bar" aria-hidden="true"><div id="altbar"></div></div></div>
+      <div class="card"><div class="label">Speed</div><div class="value"><span id="speed">—</span><span class="unit">m/s</span></div></div>
+    </div>
+
+    <div class="row">
+      <div class="card"><div class="label">Heading</div><div class="value"><span id="heading">—</span><span class="unit">°</span></div>
+        <div class="hint">where the nose points</div></div>
+      <div class="card"><div class="label">Track</div><div class="value"><span id="track">—</span><span class="unit">°</span></div>
+        <div class="hint">where it actually moves</div></div>
+    </div>
+
+    <div class="card">
+      <div class="label">Distance from home</div>
+      <div class="value"><span id="dist">—</span><span class="unit">/ <span id="radius">100</span> m</span></div>
+      <div class="bar" aria-hidden="true"><div id="distbar"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="label">Battery</div>
+      <div class="value"><span id="bat">—</span><span class="unit">%</span></div>
+      <div class="bar" aria-hidden="true"><div id="batbar"></div></div>
+    </div>
+
+    <button id="follow" aria-pressed="true">Follow drone</button>
+    <p class="hint"><span style="color:#38bdf8">▲</span> heading · <span style="color:#22c55e">- - -</span> position in 5 s at current velocity</p>
+    <p class="hint">Telemetry from PX4 over MAVLink (GCS link, UDP 14550), pushed to the browser 5×/s via WebSocket.</p>
+  </aside>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const map = L.map("map", { zoomControl: true }).setView([47.397971, 8.546164], 18);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 20, maxNativeZoom: 19, attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(map);
+
+    const droneIcon = (deg) => L.divIcon({
+      className: "drone-icon", iconSize: [32, 32], iconAnchor: [16, 16],
+      html: `<svg width="32" height="32" viewBox="0 0 32 32" style="transform: rotate(${deg}deg)">
+               <path d="M16 2 L27 28 L16 22 L5 28 Z" fill="#38bdf8" stroke="#0f172a" stroke-width="2"/></svg>`,
+    });
+
+    // Hız vektörü: drone'un 5 sn sonra nerede olacağını gösteren kesikli çizgi (track)
+    const VECTOR_S = 5;
+    const vector = L.polyline([], { color: "#16a34a", weight: 4, dashArray: "6 6" }).addTo(map);
+    const R = 6371000;
+    function ahead(lat, lon, vn, ve, t) {
+      const dLat = (vn * t) / R, dLon = (ve * t) / (R * Math.cos(lat * Math.PI / 180));
+      return [lat + dLat * 180 / Math.PI, lon + dLon * 180 / Math.PI];
+    }
+
+    let drone, home, fence, warnRing, trail = L.polyline([], { color: "#38bdf8", weight: 2, opacity: .7 }).addTo(map);
+    let follow = true;
+    $("follow").onclick = () => { follow = !follow; $("follow").setAttribute("aria-pressed", follow); };
+    map.on("dragstart", () => { follow = false; $("follow").setAttribute("aria-pressed", false); });
+
+    const color = (ratio, warnAt, badAt) => ratio >= badAt ? "var(--bad)" : ratio >= warnAt ? "var(--warn)" : "var(--ok)";
+    function setBar(id, ratio, c) { const el = $(id); el.style.width = `${Math.min(Math.max(ratio, 0), 1) * 100}%`; el.style.background = c; }
+
+    let last = null;
+    function render(s) {
+      last = s;
+      $("mode").textContent = s.flight_mode ? s.flight_mode.replaceAll("_", " ") : "—";
+      $("armed").classList.toggle("on", s.armed);
+      $("inair").classList.toggle("on", s.in_air);
+      $("radius").textContent = s.fence.radius_m;
+
+      if (s.home && !home) {
+        home = L.circleMarker([s.home.lat, s.home.lon], { radius: 6, color: "#e5e7eb", fillOpacity: 1 }).addTo(map).bindTooltip("Home");
+        fence = L.circle([s.home.lat, s.home.lon], { radius: s.fence.radius_m, color: "#38bdf8", weight: 2, fillOpacity: .05 }).addTo(map);
+        warnRing = L.circle([s.home.lat, s.home.lon], { radius: s.fence.radius_m * .8, color: "#f59e0b", weight: 1, dashArray: "6 6", fill: false }).addTo(map);
+        map.fitBounds(fence.getBounds(), { padding: [40, 40] });
+      }
+
+      if (s.position) {
+        const p = [s.position.lat, s.position.lon];
+        if (!drone) drone = L.marker(p, { icon: droneIcon(s.heading_deg) }).addTo(map);
+        drone.setLatLng(p).setIcon(droneIcon(s.heading_deg));
+        if (s.in_air) { trail.addLatLng(p); const pts = trail.getLatLngs(); if (pts.length > 600) trail.setLatLngs(pts.slice(-600)); }
+        if (follow) map.panTo(p, { animate: false });
+
+        const { north_m_s: vn, east_m_s: ve } = s.velocity;
+        vector.setLatLngs(s.speed_m_s > 0.5 ? [p, ahead(p[0], p[1], vn, ve, VECTOR_S)] : []);
+        vector.bringToFront(); // iz çizgisinin altında kalmasın
+        $("heading").textContent = ((s.heading_deg % 360) + 360).toFixed(0) % 360;
+        $("track").textContent = s.speed_m_s > 0.5 ? ((Math.atan2(ve, vn) * 180 / Math.PI + 360) % 360).toFixed(0) : "—";
+
+        $("alt").textContent = s.position.alt_m.toFixed(1);
+        setBar("altbar", s.position.alt_m / s.fence.max_altitude_m, color(s.position.alt_m / s.fence.max_altitude_m, .8, 1));
+      }
+      $("speed").textContent = s.speed_m_s.toFixed(1);
+
+      if (s.distance_m != null) {
+        const r = s.distance_m / s.fence.radius_m;
+        $("dist").textContent = s.distance_m.toFixed(0);
+        setBar("distbar", r, color(r, .8, 1));
+        if (fence) fence.setStyle({ color: r >= 1 ? "#ef4444" : "#38bdf8" });
+        const alert = $("alert");
+        if (r >= 1) { alert.textContent = "⛔ Outside the geofence"; alert.className = "bad"; }
+        else if (r >= .8) { alert.textContent = "⚠️ Approaching the geofence"; alert.className = "warn"; }
+        else if (s.battery_pct != null && s.battery_pct < 20) { alert.textContent = "🪫 Low battery"; alert.className = "warn"; }
+        else { alert.textContent = ""; alert.className = ""; }
+      }
+
+      if (s.battery_pct != null) {
+        $("bat").textContent = s.battery_pct.toFixed(0);
+        setBar("batbar", s.battery_pct / 100, s.battery_pct < 20 ? "var(--bad)" : s.battery_pct < 40 ? "var(--warn)" : "var(--ok)");
+      }
+    }
+
+    // Bağlantı durumu: telemetri 2 sn'den eskiyse "Stale" (sistem durumunun görünürlüğü)
+    function updateLink(open) {
+      const el = $("link");
+      if (!open) { el.textContent = "Disconnected"; el.className = "badge down"; return; }
+      const age = last && last.updated_at ? Date.now() / 1000 - last.updated_at : Infinity;
+      if (age < 2) { el.textContent = "Live"; el.className = "badge live"; }
+      else { el.textContent = last && last.connected ? "Stale telemetry" : "Waiting for PX4…"; el.className = "badge stale"; }
+    }
+
+    let socketOpen = false, retry = 500;
+    function connect() {
+      const ws = new WebSocket(`ws://${location.host}/ws`);
+      ws.onopen = () => { socketOpen = true; retry = 500; };
+      ws.onmessage = (e) => render(JSON.parse(e.data));
+      ws.onclose = () => { socketOpen = false; setTimeout(connect, retry); retry = Math.min(retry * 2, 5000); };
+    }
+    connect();
+    setInterval(() => updateLink(socketOpen), 500);
+  </script>
+</body>
+</html>

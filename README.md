@@ -4,6 +4,8 @@ Mission planning and a safety layer for PX4 drones, developed and tested in simu
 
 SkyGuard talks to the PX4 autopilot over MAVLink. It plans missions, rejects unsafe ones before take-off, and watches the drone during flight so it can stop and bring it home before it leaves its allowed area.
 
+![Live dashboard during return-to-launch: the nose points west (heading 287°) while the drone actually moves south (track 180°)](docs/dashboard.png)
+
 ## Results: catching a geofence breach
 
 A faulty command sends the drone 150 m north while the fence radius is 100 m (`breach_demo.py`). The same scenario was flown three times:
@@ -47,6 +49,17 @@ Two measurement pitfalls worth knowing: the PX4 simulated battery refills when t
 
 Stopping distance: `v · t_reaction + v² / (2a)` with `t_reaction = 0.5 s`, `a = 2.5 m/s²`.
 
+## Live dashboard
+
+`python -m dashboard.server` → http://localhost:8080
+
+- Map (Leaflet + OpenStreetMap) with home, geofence, 80 % warning ring, flight trail and the drone as an arrow rotated to its **heading**
+- A dashed line shows where the drone will be in 5 s at its current velocity, i.e. its **track**. A multicopter can fly in any direction regardless of where its nose points; during return-to-launch it starts moving home while still turning (in the screenshot: heading 287°, track 180°)
+- Altitude, speed, distance and battery bars turn yellow/red near their limits
+- Link badge (*Live / Stale telemetry / Disconnected*): telemetry older than 2 s is flagged so the operator never trusts frozen data
+
+Architecture: the dashboard connects as a ground station on PX4's GCS link (UDP 14550), so it runs side by side with the mission scripts on the API link (UDP 14540). Each telemetry stream is read in its own task into a shared state; the browser receives snapshots over WebSocket at a fixed 5 Hz, decoupled from the telemetry rate.
+
 ## Project layout
 
 | File | Purpose |
@@ -62,6 +75,7 @@ Stopping distance: `v · t_reaction + v² / (2a)` with `t_reaction = 0.5 s`, `a 
 | `battery_monitor.py` | In-flight battery monitor, triggers return-to-launch just in time |
 | `battery_demo.py` | Smart low-battery return scenario |
 | `tests/` | Unit tests for geometry, geofence, braking and battery model (pytest) |
+| `dashboard/` | Live telemetry dashboard (aiohttp + WebSocket server, Leaflet map) |
 | `scripts/sim.sh` | Starts PX4 SITL + Gazebo with the x500 quadcopter |
 
 ## Running
@@ -81,6 +95,9 @@ pytest
 python mission_flight.py --side 60
 python breach_demo.py
 python battery_demo.py
+
+# 3. Dashboard (terminal 3, can run alongside the scripts)
+python -m dashboard.server          # http://localhost:8080
 ```
 
 ## Roadmap
@@ -91,9 +108,9 @@ python battery_demo.py
 - [x] Predictive in-flight geofence monitor
 - [x] Smart low-battery return (distance-aware threshold)
 - [ ] Link-loss behaviour
-- [ ] Live telemetry dashboard (map, fence, altitude, battery)
+- [x] Live telemetry dashboard (map, fence, heading vs track, altitude, battery)
 - [ ] Automated SITL flight tests in CI
 
 ## Built with
 
-PX4 · Gazebo Harmonic · MAVLink · MAVSDK (mavsdk-grpc) · Python asyncio · pytest
+PX4 · Gazebo Harmonic · MAVLink · MAVSDK (mavsdk-grpc) · Python asyncio · aiohttp · WebSocket · Leaflet · pytest
