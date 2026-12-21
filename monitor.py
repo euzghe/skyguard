@@ -7,7 +7,11 @@ ya da operatörün elle verdiği yanlış bir komut. Bu modül konum ve hız ak�
 - reaktif:    sınır aşılınca müdahale eder (drone fren mesafesi kadar dışarı taşar)
 - tahminsel:  "şimdi frene bassam sınırı aşar mıyım?" diye sorar ve gerekiyorsa önceden müdahale eder
 
-Müdahale iki adımlı: önce HOLD (fren, olduğu yerde dur), drone yavaşlayınca RTL (eve dön).
+Müdahale iki adımlı: önce fren (drone'a "tam şu an bulunduğun noktaya git" denir), drone durunca RTL (eve dön).
+
+Neden HOLD komutu değil? goto_location PX4'te "reposition" komutudur ve drone'u zaten HOLD moduna
+alır, hedefi de bu modun içinde saklar. Drone HOLD'dayken tekrar HOLD istemek hiçbir şeyi değiştirmez,
+drone eski hedefe gitmeye devam eder. Ölçümle bulduk: HOLD sonrası drone 148.6 m'ye kadar gitti.
 """
 import asyncio
 import math
@@ -81,8 +85,11 @@ class GeofenceMonitor:
             if breached or will_breach:
                 label = "GEOFENCE İHLALİ" if breached else "TAHMİNİ İHLAL"
                 print(f"🚨 {label}: evden {distance:.1f} m, dışa hız {v_out:.1f} m/s, "
-                      f"fren mesafesi {margin:.1f} m → fren (HOLD)")
-                await self.drone.action.hold()
+                      f"fren mesafesi {margin:.1f} m → fren")
+                # Yeni hedef = şu anki konum: drone eski hedefi bırakıp frenler
+                await self.drone.action.goto_location(
+                    position.latitude_deg, position.longitude_deg, position.absolute_altitude_m, float("nan")
+                )
                 self.triggered_at_m = distance
                 state = "braking"
                 continue
