@@ -26,7 +26,7 @@ class CylinderGeofence:
             distance = math.hypot(north, east)
             if distance > self.radius_m:
                 problems.append(
-                    f"Nokta {i}: evden {distance:.0f} m uzakta (sınır {self.radius_m:.0f} m)"
+                    f"Nokta {i}: evden {distance:.1f} m uzakta (sınır {self.radius_m:.0f} m)"
                 )
             if altitude > self.max_altitude_m:
                 problems.append(
@@ -35,3 +35,25 @@ class CylinderGeofence:
             if altitude < 0:
                 problems.append(f"Nokta {i}: irtifa yerin altında ({altitude:.0f} m)")
         return problems
+
+
+def stopping_distance(speed_m_s: float, reaction_s: float = 0.5, decel_m_s2: float = 2.5) -> float:
+    """Drone'un şu anki hızından tamamen durana kadar alacağı yol.
+
+    İki parça: tepki süresinde (telemetri gecikmesi + komutun ulaşması) aynı hızla gidilen yol,
+    ve frenleme yolu v² / (2a). Hız iki katına çıkınca frenleme yolu dört katına çıkar.
+    """
+    if speed_m_s <= 0:
+        return 0.0
+    return speed_m_s * reaction_s + speed_m_s**2 / (2 * decel_m_s2)
+
+
+def outward_speed(north_m: float, east_m: float, v_north: float, v_east: float) -> float:
+    """Hızın evden uzaklaşma yönündeki bileşeni (m/s). Eve doğru ya da teğet gidiyorsa ≤ 0.
+
+    Sınıra paralel uçan hızlı bir drone tehlikede değildir; önemli olan dışarı doğru hız.
+    """
+    distance = math.hypot(north_m, east_m)
+    if distance < 1e-6:  # tam evin üstünde: her yön "dışarı"
+        return math.hypot(v_north, v_east)
+    return (north_m * v_north + east_m * v_east) / distance

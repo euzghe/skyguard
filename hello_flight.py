@@ -1,7 +1,7 @@
 """İlk uçuş: PX4'e bağlan, 10 metreye kalk, havada bekle, in."""
 import asyncio
 
-from mavsdk import System
+from mavsdk_grpc import System
 
 
 async def print_altitude(drone: System) -> None:

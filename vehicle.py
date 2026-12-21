@@ -1,5 +1,5 @@
 """PX4'e bağlanma ve uçuşa hazır olmayı bekleme."""
-from mavsdk import System
+from mavsdk_grpc import System
 
 # PX4, "Onboard" MAVLink kanalını UDP 14540 portuna gönderiyor
 DEFAULT_ADDRESS = "udpin://0.0.0.0:14540"

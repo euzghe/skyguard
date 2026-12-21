@@ -8,7 +8,7 @@ import argparse
 import asyncio
 import sys
 
-from mavsdk.mission import MissionItem, MissionPlan
+from mavsdk_grpc.mission import MissionItem, MissionPlan
 
 from geo import offset
 from geofence import CylinderGeofence
