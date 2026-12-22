@@ -6,6 +6,7 @@ Drone evden 80 m uzağa gidip orada bekler ("keşif"). Simüle batarya hızla bo
 """
 import asyncio
 
+import sim_battery
 from battery_monitor import BatteryMonitor
 from geo import offset
 from vehicle import connect
@@ -20,8 +21,7 @@ SIM_BAT_MIN_PCT = 1.0
 async def main() -> None:
     drone = await connect()
 
-    await drone.param.set_param_float("SIM_BAT_DRAIN", SIM_BAT_DRAIN_S)
-    await drone.param.set_param_float("SIM_BAT_MIN_PCT", SIM_BAT_MIN_PCT)
+    await sim_battery.set_drain(drone, SIM_BAT_DRAIN_S, SIM_BAT_MIN_PCT)
     print(f"Simüle batarya: {SIM_BAT_DRAIN_S:.0f} sn'de boşalacak şekilde ayarlandı")
 
     home = await anext(drone.telemetry.home())
@@ -56,6 +56,9 @@ async def main() -> None:
         print(f"   dönüş kararı anındaki şarj: %{monitor.triggered_at_pct:.1f}")
         print(f"   dönüş süresi:               tahmin {monitor.predicted_return_s:.0f} sn, gerçek {actual_return_s:.0f} sn")
     print(f"   inişteki şarj:              %{landed_pct:.1f} (hedef yedek: %10)")
+
+    # Sonraki deneyler hızlı boşalan bataryayla başlamasın
+    await sim_battery.reset(drone)
 
 
 if __name__ == "__main__":

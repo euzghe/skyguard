@@ -21,6 +21,23 @@ Two lessons from the measurements:
 1. **The command matters more than the physics.** My first guess for the 50 m overshoot was braking distance, but telemetry showed the drone flying at only 5 m/s (≈ 7.5 m to stop). The real cause: in PX4, `goto_location` is a *reposition* inside HOLD mode, so sending HOLD again changed nothing and the drone kept flying to its old target. Braking by repositioning to the current position fixed it.
 2. **Predict instead of react.** The predictive monitor intervenes when `distance + stopping_distance(outward speed) ≥ radius`. The measured stop (6.6 m) was slightly shorter than the model (7.5 m), so the model errs on the safe side.
 
+## Results: when the ground link is lost
+
+Both checks above run on the ground. If the radio link drops or the ground software crashes, they can no longer reach the drone. So the same fence is also uploaded to PX4 itself (`onboard_fence.py`: an inclusion circle plus `GF_MAX_VER_DIST`, breach action RTL). `link_loss_demo.py` sends the drone 150 m north and then exits, leaving no ground software in the loop; the outcome is watched on the dashboard, which listens on the separate GCS link.
+
+| Mode | What happens | Result |
+|---|---|---|
+| `--mode none` | No fence on the drone | Flies to 150 m and hovers outside the fence |
+| `--mode reject` | Fence uploaded before the command | PX4 refuses the target: `Reposition is outside the emergency geofence` |
+| `--mode inflight` | Fence arrives mid-flight (a temporary flight restriction), then the link is cut | PX4 detects the breach on its own, holds for 5 s, then returns home; stops roughly 20 m past the fence |
+
+<p>
+  <img src="docs/link-loss-no-fence.png" width="49%" alt="No onboard fence: the drone hovers 150 m from home, outside the fence">
+  <img src="docs/link-loss-inflight.png" width="49%" alt="Onboard fence: PX4 turns the drone back on its own after the link is lost">
+</p>
+
+**The layers complement each other.** The ground monitor is precise (predictive, 0 m overshoot) but needs the link. The onboard fence is coarser (reactive, plus PX4's default 5 s hold before a failsafe action so a pilot can take over) but works with no link at all. One gives performance, the other gives a guarantee.
+
 ## Results: smart low-battery return
 
 A fixed threshold ("return at 20 %") is either too early (drone near home) or too late (drone far away). SkyGuard recomputes the return cost continuously (`battery_demo.py`: the drone hovers 80 m away while the simulated battery drains):
@@ -42,10 +59,12 @@ Two measurement pitfalls worth knowing: the PX4 simulated battery refills when t
 
 ## How it works
 
-**Defense in depth**, two independent layers:
+**Defense in depth**, three independent layers:
 
 - **Pre-flight check** (`geofence.py`): every waypoint must lie inside a cylinder around home (radius + max altitude). Checking waypoints is enough because the cylinder is convex: a straight segment between two inside points stays inside, and home is the centre, so the return path is safe too.
 - **In-flight monitor** (`monitor.py`): consumes position and velocity streams. Only the *outward* component of velocity counts (a drone flying along the fence is not at risk). On a predicted breach it brakes, waits until the drone has stopped, then commands return-to-launch.
+
+- **Onboard fence** (`onboard_fence.py`): the same cylinder uploaded to PX4, which rejects out-of-fence commands and returns home on a breach even without a ground link.
 
 Stopping distance: `v · t_reaction + v² / (2a)` with `t_reaction = 0.5 s`, `a = 2.5 m/s²`.
 
@@ -71,12 +90,16 @@ Architecture: the dashboard connects as a ground station on PX4's GCS link (UDP 
 | `hello_flight.py` | First flight: take off to 10 m, hover, land |
 | `mission_flight.py` | Square mission with pre-flight geofence check (`--side 70` passes, `--side 71` is rejected) |
 | `breach_demo.py` | Geofence breach scenario (`--reactive` for comparison) |
+| `onboard_fence.py` | Uploads the geofence to PX4 (works without a ground link) |
+| `link_loss_demo.py` | Link-loss scenarios: `--mode none / reject / inflight` |
+| `sim_battery.py` | Sets and resets the simulated battery so experiments do not leak into each other |
 | `battery.py` | Drain-rate estimate and return-cost model |
 | `battery_monitor.py` | In-flight battery monitor, triggers return-to-launch just in time |
 | `battery_demo.py` | Smart low-battery return scenario |
 | `tests/` | Unit tests for geometry, geofence, braking and battery model (pytest) |
 | `dashboard/` | Live telemetry dashboard (aiohttp + WebSocket server, Leaflet map) |
 | `scripts/sim.sh` | Starts PX4 SITL + Gazebo with the x500 quadcopter |
+| `scripts/gui.sh` | Opens the Gazebo GUI and connects it to the running simulation |
 
 ## Running
 
@@ -95,6 +118,7 @@ pytest
 python mission_flight.py --side 60
 python breach_demo.py
 python battery_demo.py
+python link_loss_demo.py --mode inflight   # watch it on the dashboard
 
 # 3. Dashboard (terminal 3, can run alongside the scripts)
 python -m dashboard.server          # http://localhost:8080
@@ -107,7 +131,7 @@ python -m dashboard.server          # http://localhost:8080
 - [x] Pre-flight geofence check
 - [x] Predictive in-flight geofence monitor
 - [x] Smart low-battery return (distance-aware threshold)
-- [ ] Link-loss behaviour
+- [x] Onboard geofence for link loss
 - [x] Live telemetry dashboard (map, fence, heading vs track, altitude, battery)
 - [ ] Automated SITL flight tests in CI
 

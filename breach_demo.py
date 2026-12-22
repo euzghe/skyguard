@@ -9,6 +9,8 @@ sınır ise 100 m. İzleyicinin drone'u yakalayıp eve döndürmesi beklenir.
 import argparse
 import asyncio
 
+import onboard_fence
+import sim_battery
 from geo import offset
 from geofence import CylinderGeofence
 from monitor import GeofenceMonitor
@@ -22,6 +24,9 @@ ALTITUDE_M = 20.0
 async def main(predictive: bool) -> None:
     drone = await connect()
     home = await anext(drone.telemetry.home())
+    await sim_battery.reset(drone)  # battery_demo'dan kalan hızlı boşalma ayarını geri al
+    # Sadece kendi izleyicimizi ölçmek için PX4'teki geofence kapatılır (link_loss_demo açmış olabilir)
+    await onboard_fence.remove(drone)
 
     await drone.action.set_takeoff_altitude(ALTITUDE_M)
     await drone.action.arm()
