@@ -1,5 +1,7 @@
 # SkyGuard
 
+[![CI](https://github.com/euzghe/skyguard/actions/workflows/ci.yml/badge.svg)](https://github.com/euzghe/skyguard/actions/workflows/ci.yml)
+
 Mission planning and a safety layer for PX4 drones, developed and tested in simulation (PX4 SITL + Gazebo).
 
 SkyGuard talks to the PX4 autopilot over MAVLink. It plans missions, rejects unsafe ones before take-off, and watches the drone during flight so it can stop and bring it home before it leaves its allowed area.
@@ -68,6 +70,21 @@ Two measurement pitfalls worth knowing: the PX4 simulated battery refills when t
 
 Stopping distance: `v · t_reaction + v² / (2a)` with `t_reaction = 0.5 s`, `a = 2.5 m/s²`.
 
+## Tested on every push
+
+GitHub Actions runs two jobs (`.github/workflows/ci.yml`):
+
+1. **Unit tests**: geometry, geofence, braking and battery models, and the pre-flight rejection of an out-of-fence mission.
+2. **Flight scenarios**: starts PX4 SITL with Gazebo Harmonic in a container (`px4io/px4-sitl-gazebo:v1.18.0`, headless, pinned version for reproducible runs), then flies the scenarios and checks the measured results:
+
+| Test | Asserts |
+|---|---|
+| `test_square_mission_completes` | the waypoint mission is uploaded, flown and landed |
+| `test_predictive_monitor_keeps_drone_inside_fence` | farthest point ≤ fence radius + 1 m |
+| `test_smart_battery_return_lands_with_reserve` | the return is triggered and the drone lands with ≥ 5 % charge |
+
+Each scenario runs as its own process and writes its result to a JSON file, so every test starts its own MAVSDK server and no state leaks between tests. Run them locally against a running simulation with `SITL=1 pytest -m sitl -v` (about 5 minutes).
+
 ## Live dashboard
 
 `python -m dashboard.server` → http://localhost:8080
@@ -96,7 +113,9 @@ Architecture: the dashboard connects as a ground station on PX4's GCS link (UDP 
 | `battery.py` | Drain-rate estimate and return-cost model |
 | `battery_monitor.py` | In-flight battery monitor, triggers return-to-launch just in time |
 | `battery_demo.py` | Smart low-battery return scenario |
-| `tests/` | Unit tests for geometry, geofence, braking and battery model (pytest) |
+| `tests/` | Unit tests; `tests/sitl/` flight scenarios against PX4 SITL |
+| `results.py` | Demos write their measured results to JSON for the tests |
+| `scripts/prepare_sim.py` | Waits for PX4 and resets parameters before the flight tests |
 | `dashboard/` | Live telemetry dashboard (aiohttp + WebSocket server, Leaflet map) |
 | `scripts/sim.sh` | Starts PX4 SITL + Gazebo with the x500 quadcopter |
 | `scripts/gui.sh` | Opens the Gazebo GUI and connects it to the running simulation |
@@ -133,7 +152,7 @@ python -m dashboard.server          # http://localhost:8080
 - [x] Smart low-battery return (distance-aware threshold)
 - [x] Onboard geofence for link loss
 - [x] Live telemetry dashboard (map, fence, heading vs track, altitude, battery)
-- [ ] Automated SITL flight tests in CI
+- [x] Automated SITL flight tests in CI
 
 ## Built with
 

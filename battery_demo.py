@@ -4,8 +4,10 @@ Drone evden 80 m uzağa gidip orada bekler ("keşif"). Simüle batarya hızla bo
 İzleyici, eve dönüş için gereken şarjı her an hesaplar ve tam zamanında drone'u geri çağırır.
 İnişte kalan şarj, belirlenen yedeğe (%10) yakın olmalı: ne çok erken ne çok geç.
 """
+import argparse
 import asyncio
 
+import results
 import sim_battery
 from battery_monitor import BatteryMonitor
 from geo import offset
@@ -18,7 +20,7 @@ SIM_BAT_DRAIN_S = 150.0
 SIM_BAT_MIN_PCT = 1.0
 
 
-async def main() -> None:
+async def main(result_json: str | None = None) -> None:
     drone = await connect()
 
     await sim_battery.set_drain(drone, SIM_BAT_DRAIN_S, SIM_BAT_MIN_PCT)
@@ -60,6 +62,17 @@ async def main() -> None:
     # Sonraki deneyler hızlı boşalan bataryayla başlamasın
     await sim_battery.reset(drone)
 
+    results.write(result_json, {
+        "reserve_pct": monitor.model.reserve_pct,
+        "triggered_at_pct": monitor.triggered_at_pct,
+        "landed_pct": landed_pct,
+        "predicted_return_s": monitor.predicted_return_s,
+        "actual_return_s": (landed_at - monitor.triggered_at_s) if monitor.triggered_at_s else None,
+    })
+
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--result-json", help="sonucu bu dosyaya yaz (otomatik testler için)")
+    args = parser.parse_args()
+    asyncio.run(main(args.result_json))

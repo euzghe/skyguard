@@ -10,6 +10,7 @@ import argparse
 import asyncio
 
 import onboard_fence
+import results
 import sim_battery
 from geo import offset
 from geofence import CylinderGeofence
@@ -21,7 +22,7 @@ ROGUE_TARGET_NORTH_M = 150
 ALTITUDE_M = 20.0
 
 
-async def main(predictive: bool) -> None:
+async def main(predictive: bool, result_json: str | None = None) -> None:
     drone = await connect()
     home = await anext(drone.telemetry.home())
     await sim_battery.reset(drone)  # battery_demo'dan kalan hızlı boşalma ayarını geri al
@@ -55,10 +56,18 @@ async def main(predictive: bool) -> None:
     print(f"   müdahale anındaki mesafe: {monitor.triggered_at_m:.1f} m")
     print(f"   ulaşılan en uzak nokta:   {monitor.max_distance_m:.1f} m (sınır {FENCE.radius_m:.0f} m)")
     print(f"   sınır aşımı:              {max(overshoot, 0):.1f} m")
+    results.write(result_json, {
+        "predictive": predictive,
+        "fence_radius_m": FENCE.radius_m,
+        "triggered_at_m": monitor.triggered_at_m,
+        "max_distance_m": monitor.max_distance_m,
+        "overshoot_m": max(overshoot, 0.0),
+    })
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--reactive", action="store_true", help="tahmin yapmadan, sınır aşılınca müdahale et")
+    parser.add_argument("--result-json", help="sonucu bu dosyaya yaz (otomatik testler için)")
     args = parser.parse_args()
-    asyncio.run(main(predictive=not args.reactive))
+    asyncio.run(main(predictive=not args.reactive, result_json=args.result_json))

@@ -10,6 +10,7 @@ import sys
 
 from mavsdk_grpc.mission import MissionItem, MissionPlan
 
+import results
 from geo import offset
 from geofence import CylinderGeofence
 from vehicle import connect
@@ -45,7 +46,7 @@ def waypoint(lat: float, lon: float) -> MissionItem:
     )
 
 
-async def main(side_m: float) -> None:
+async def main(side_m: float, result_json: str | None = None) -> None:
     route = square_route(side_m)
 
     # Uçuş öncesi güvenlik kontrolü: drone'a bağlanmadan önce, yerde yapılır
@@ -54,6 +55,7 @@ async def main(side_m: float) -> None:
         print("⛔ Görev reddedildi, rota geofence dışına çıkıyor:")
         for problem in problems:
             print(f"  - {problem}")
+        results.write(result_json, {"accepted": False, "problems": problems})
         sys.exit(1)
     print(f"Rota geofence içinde ✅ (yarıçap {FENCE.radius_m:.0f} m, azami irtifa {FENCE.max_altitude_m:.0f} m)")
 
@@ -82,10 +84,12 @@ async def main(side_m: float) -> None:
         if not in_air:
             break
     print("İndi ✅")
+    results.write(result_json, {"accepted": True, "completed": True, "waypoints": len(items)})
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--side", type=float, default=40, help="karenin kenar uzunluğu (m)")
+    parser.add_argument("--result-json", help="sonucu bu dosyaya yaz (otomatik testler için)")
     args = parser.parse_args()
-    asyncio.run(main(args.side))
+    asyncio.run(main(args.side, args.result_json))
