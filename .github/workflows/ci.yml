@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -43,6 +43,14 @@ jobs:
           SITL: "1"
         run: pytest -m sitl -v -s
 
-      - name: PX4 log
+      # Sadece hata olursa: PX4'ün son 200 satırı. --tail Docker tarafında keser; tüm log'u
+      # okuyup sonra kesmekten hızlı. Önceki sürümde bu adım takılıp işi zaman aşımına sokmuştu.
+      - name: PX4 log (on failure)
+        if: failure()
+        timeout-minutes: 2
+        run: docker logs --tail 200 px4
+
+      - name: Stop simulator
         if: always()
-        run: docker logs px4 2>&1 | tail -200
+        timeout-minutes: 2
+        run: docker stop --time 5 px4
